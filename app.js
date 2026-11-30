@@ -54,11 +54,12 @@
   let scheduledUntil = 0;
   let scheduler = 0;
 
-  function pinkNoise(ctx, seconds) {
+  // soft noise: pink for the air, plus brown (integrated) for the warmth
+  function noiseBuffer(ctx, seconds, brown) {
     const len = Math.floor(ctx.sampleRate * seconds);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = buf.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, br = 0;
     for (let i = 0; i < len; i++) {
       const w = Math.random() * 2 - 1;
       b0 = 0.99886 * b0 + w * 0.0555179;
@@ -67,11 +68,13 @@
       b3 = 0.8665 * b3 + w * 0.3104856;
       b4 = 0.55 * b4 + w * 0.5329522;
       b5 = -0.7616 * b5 - w * 0.016898;
-      d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+      const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
       b6 = w * 0.115926;
+      br = (br + 0.02 * w) / 1.02;
+      d[i] = brown ? pink * 0.45 + br * 3.2 : pink;
     }
     // crossfade the loop point so it never clicks
-    const fade = Math.floor(ctx.sampleRate * 0.05);
+    const fade = Math.floor(ctx.sampleRate * 0.08);
     for (let i = 0; i < fade; i++) {
       const k = i / fade;
       d[len - fade + i] = d[len - fade + i] * (1 - k) + d[i] * k;
@@ -79,68 +82,79 @@
     return buf;
   }
 
+  /* A closed-mouth nose breath: mostly a low, warm rush of air with a
+     soft nasal resonance; only a whisper of hiss on top. Nothing above
+     ~1.5 kHz really reaches the ear. */
   function initAudio() {
     if (ac) return ac.resume();
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return Promise.resolve();
     ac = new Ctx();
-    const noise = pinkNoise(ac, 6);
 
     master = ac.createGain();
     master.gain.value = 0;
-    const warm = ac.createBiquadFilter();
-    warm.type = 'lowpass';
-    warm.frequency.value = 3800;
-    warm.Q.value = 0.5;
-    master.connect(warm).connect(ac.destination);
+    const dark = ac.createBiquadFilter();
+    dark.type = 'lowpass';
+    dark.frequency.value = 1500;
+    dark.Q.value = 0.4;
+    const clean = ac.createBiquadFilter();
+    clean.type = 'highpass';
+    clean.frequency.value = 80;
+    master.connect(dark).connect(clean).connect(ac.destination);
 
-    // the body of the breath: air moving through the nose
+    // the body: warm air through the nose
     const src1 = ac.createBufferSource();
-    src1.buffer = noise;
+    src1.buffer = noiseBuffer(ac, 7, true);
     src1.loop = true;
     body = ac.createBiquadFilter();
     body.type = 'bandpass';
-    body.Q.value = 0.9;
-    body.frequency.value = 700;
+    body.Q.value = 0.7;
+    body.frequency.value = 380;
+    const nasal = ac.createBiquadFilter();
+    nasal.type = 'peaking';
+    nasal.frequency.value = 780;
+    nasal.Q.value = 1.6;
+    nasal.gain.value = 4;
     bodyGain = ac.createGain();
     bodyGain.gain.value = 0;
-    src1.connect(body).connect(bodyGain).connect(master);
+    src1.connect(body).connect(nasal).connect(bodyGain).connect(master);
 
-    // the soft hiss at the nostrils, a little brighter
+    // a faint breath of air at the nostrils
     const src2 = ac.createBufferSource();
-    src2.buffer = noise;
+    src2.buffer = noiseBuffer(ac, 5, false);
     src2.loop = true;
-    src2.playbackRate.value = 1.37; // decorrelate from the body
     air = ac.createBiquadFilter();
     air.type = 'bandpass';
-    air.Q.value = 1.4;
-    air.frequency.value = 2600;
+    air.Q.value = 0.8;
+    air.frequency.value = 1200;
     airGain = ac.createGain();
     airGain.gain.value = 0;
     src2.connect(air).connect(airGain).connect(master);
 
     src1.start();
-    src2.start(0, 2.1);
+    src2.start(0, 1.7);
     return ac.resume();
   }
 
   const N = 96;
-  // in-breath: drawn in steadily, swells, eases into the turn
-  const inGain = curve((x) => 0.22 + 0.78 * Math.pow(Math.sin(Math.PI * x), 0.8));
-  // out-breath: released, fuller at first, then lets go
-  const outGain = curve((x) => 0.22 + 0.72 * Math.pow(Math.sin(Math.PI * Math.pow(x, 0.72)), 0.9));
-  const inFreq = curve((x) => 560 + 900 * (0.5 - 0.5 * Math.cos(Math.PI * x)));
-  const outFreq = curve((x) => 1250 - 780 * (0.5 - 0.5 * Math.cos(Math.PI * x)));
-  const inAir = curve((x) => 2300 + 900 * x);
-  const outAir = curve((x) => 2500 - 700 * x);
+  const FLOOR = 0.12; // never silent at the turn: the breath is connected
+  // in-breath: drawn in, swells, eases into the turn
+  const inGain = curve((x) => FLOOR + (1 - FLOOR) * Math.pow(Math.sin(Math.PI * x), 0.9));
+  // out-breath: softer, released at first, then lets go
+  const outGain = curve((x) => FLOOR + (0.8 - FLOOR) * Math.pow(Math.sin(Math.PI * Math.pow(x, 0.75)), 1.1));
+  const ease = (x) => 0.5 - 0.5 * Math.cos(Math.PI * x);
+  const inFreq = curve((x) => 320 + 220 * ease(x));
+  const outFreq = curve((x) => 500 - 230 * ease(x));
+  const inAir = curve((x) => 1050 + 400 * ease(x));
+  const outAir = curve((x) => 1250 - 400 * ease(x));
   function curve(fn) {
     const a = new Float32Array(N);
     for (let i = 0; i < N; i++) a[i] = fn(i / (N - 1));
     return a;
   }
   const scale = (arr, k) => arr.map((v) => v * k);
-  const inAirGain = scale(inGain, 0.55);
-  const outAirGain = scale(outGain, 0.35);
+  const inAirGain = scale(inGain, 0.3);
+  const outAirGain = scale(outGain, 0.12);
 
   function scheduleBreath(t0) {
     const e = 0.004; // keep curves from touching
