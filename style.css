@@ -9,7 +9,7 @@
   --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
     sans-serif;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --orb: min(70vw, 320px, max(160px, calc(100svh - 360px)));
+  --orb: min(70vw, 320px, max(160px, calc(100svh - 420px)));
   --s: 0.86;
 }
 * {
@@ -36,32 +36,12 @@ button {
   outline-offset: 4px;
 }
 
-/* The aura is painted once; it only drifts, on the compositor */
+/* The aura: a still image, painted once */
 .bg {
   position: fixed;
-  inset: -6%;
-  overflow: hidden;
-  background: var(--cream);
-  animation: drift 70s ease-in-out infinite alternate;
-  will-change: transform;
-}
-#aura {
-  width: 100%;
-  height: 100%;
-  display: block;
-  opacity: 0;
-  transition: opacity 1.8s var(--ease);
-}
-#aura.ready {
-  opacity: 1;
-}
-@keyframes drift {
-  from {
-    transform: translate3d(-1.5%, -1%, 0) scale(1);
-  }
-  to {
-    transform: translate3d(1.5%, 1.2%, 0) scale(1.05);
-  }
+  inset: 0;
+  background-color: var(--cream);
+  background-size: 100% 100%;
 }
 .no-gl .bg {
   background: radial-gradient(ellipse 60% 50% at 15% 10%, #a9d0e2, transparent 70%),
@@ -113,8 +93,8 @@ h1 {
   place-items: center;
   position: relative;
 }
-/* Everything that moves is transform or opacity: the GPU compositor
-   runs it, with no JavaScript per frame */
+/* Only the circle's scale moves while breathing: one transform,
+   run by the GPU compositor, no JavaScript per frame */
 .breath,
 .glow,
 .halo,
@@ -129,8 +109,11 @@ h1 {
   will-change: transform;
 }
 .glow {
-  opacity: 0.12;
-  will-change: opacity;
+  opacity: 0.35;
+  transition: opacity 1.6s var(--ease);
+}
+.in-session .glow {
+  opacity: 0.9;
 }
 /* soft light around the lens */
 .halo {
@@ -142,7 +125,6 @@ h1 {
   overflow: hidden;
   background-color: rgba(255, 255, 255, 0.25);
   background-repeat: no-repeat;
-  filter: saturate(1.45) brightness(1.05);
   box-shadow: inset 3px 0 6px -2px rgba(169, 208, 226, 0.9),
     inset -3px 0 6px -2px rgba(241, 200, 170, 0.9),
     inset 0 0 34px rgba(255, 255, 255, 0.55);
@@ -210,6 +192,47 @@ h1 {
   font-size: 1.1rem;
   font-variant-numeric: tabular-nums;
 }
+/* Speed: two options, a pill that slides between them */
+.speed {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  transition: opacity 1.2s var(--ease), transform 1.2s var(--ease);
+}
+.speed .thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(34, 48, 58, 0.1);
+  transition: transform 0.45s var(--ease);
+}
+.speed[data-v='fast'] .thumb {
+  transform: translateX(100%);
+}
+.speed button {
+  position: relative;
+  min-width: 92px;
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-family: var(--serif);
+  font-size: 1rem;
+  color: var(--ink-soft);
+  transition: color 0.3s;
+}
+.speed button[aria-checked='true'] {
+  color: var(--ink);
+}
 .clock {
   margin: 0;
   font-size: 0.95rem;
@@ -233,6 +256,7 @@ h1 {
 .in-session .note {
   opacity: 0;
 }
+.in-session .speed,
 .in-session .duration {
   opacity: 0;
   transform: translateY(6px);
@@ -242,7 +266,7 @@ h1 {
   opacity: 0.8;
 }
 .bottom {
-  grid-template-areas: 'a' 'b';
+  grid-template-areas: 's' 'a' 'b';
   align-content: end;
 }
 .duration,
@@ -253,12 +277,12 @@ h1 {
 .note {
   grid-area: b;
 }
+.speed {
+  grid-area: s;
+}
 
 @media (prefers-reduced-motion: reduce) {
   * {
     transition-duration: 0.01s !important;
-  }
-  .bg {
-    animation: none;
   }
 }

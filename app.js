@@ -1,14 +1,15 @@
 /* Presencia · respiración consciente conectada (El proceso de la presencia)
-   One rhythm only: in and out through the nose, the in-breath and the
-   out-breath the same length, no pause between them. 15 minutes or more.
+   One kind of breath: in and out through the nose, the in-breath and the
+   out-breath the same length, no pause between them. Two speeds.
+   15 minutes or more.
    The audio clock drives everything, so the sound and the circle never
    drift apart. */
 (() => {
   'use strict';
 
-  const INHALE = 1.9; // seconds
-  const EXHALE = 1.9;
-  const CYCLE = INHALE + EXHALE;
+  // half a cycle, in seconds: the in-breath and the out-breath are equal
+  const SPEEDS = { slow: 1.9, fast: 1.1 }; // cycles of 3.8 s and 2.2 s
+  let INHALE, EXHALE, CYCLE;
   const LEAD = 2.5; // settle before the first breath
   const MIN_MIN = 15;
   const MAX_MIN = 90;
@@ -47,6 +48,34 @@
     showMinutes();
   });
   showMinutes();
+
+  /* ── Speed ────────────────────────────────────────────────── */
+  const speedEl = $('#speed');
+  let speed = 'slow';
+  try {
+    if (localStorage.getItem('presencia.speed') === 'fast') speed = 'fast';
+  } catch {}
+  function setSpeed(v) {
+    speed = v;
+    INHALE = EXHALE = SPEEDS[v];
+    CYCLE = INHALE + EXHALE;
+    speedEl.dataset.v = v;
+    speedEl.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === v)));
+    try {
+      localStorage.setItem('presencia.speed', v);
+    } catch {}
+  }
+  speedEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b && !S.running) setSpeed(b.dataset.v);
+  });
+  speedEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    setSpeed(e.key === 'ArrowLeft' ? 'slow' : 'fast');
+    speedEl.querySelector(`[data-v="${speed}"]`).focus();
+  });
+  setSpeed(speed);
 
   /* ── Sound: a nasal breath made from filtered noise ───────── */
   let ac = null;
@@ -209,78 +238,48 @@
 
   const now = () => (ac ? ac.currentTime : (performance.now() - t0perf) / 1000);
 
-  /* ── The circle: Web Animations on transform and opacity only.
-     The browser's compositor runs them; no JavaScript per frame. ── */
+  /* ── The circle: the one thing that moves. A single transform
+     animation, which the browser's compositor runs on its own. ── */
   const breathEl = $('#breath');
-  const glowEl = $('#glow');
   const lensEl = $('#lens');
   const SINE = 'cubic-bezier(0.37, 0, 0.63, 1)';
   const MIN_S = 0.7;
   const MAX_S = 1.12;
   const IDLE_S = 0.86;
-  const turn = INHALE / CYCLE;
-  let anims = [];
+  let settleAnim = null;
+  let breathAnim = null;
 
-  function idle() {
-    anims.forEach((a) => a.cancel());
-    anims = reduced
-      ? []
-      : [
-          breathEl.animate(
-            [{ transform: `scale(${IDLE_S - 0.012})` }, { transform: `scale(${IDLE_S + 0.012})` }],
-            { duration: 5000, iterations: Infinity, direction: 'alternate', easing: SINE },
-          ),
-        ];
-  }
-
-  function current(el, prop) {
-    return getComputedStyle(el)[prop];
-  }
-
-  // from wherever the circle is, ease to `to` (keyframes) over `ms`
-  function settle(toScale, toGlow, ms, delay = 0) {
-    const fromT = current(breathEl, 'transform');
-    const fromO = current(glowEl, 'opacity');
-    anims.forEach((a) => a.cancel());
-    const opts = { duration: ms, delay, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' };
-    anims = [
-      breathEl.animate([{ transform: fromT }, { transform: `scale(${toScale})` }], opts),
-      glowEl.animate([{ opacity: fromO }, { opacity: toGlow }], opts),
-    ];
+  // from wherever the circle is, ease to `toScale`
+  function settle(toScale, ms) {
+    const from = getComputedStyle(breathEl).transform;
+    settleAnim?.cancel();
+    breathAnim?.cancel();
+    breathAnim = null;
+    settleAnim = breathEl.animate([{ transform: from }, { transform: `scale(${toScale})` }], {
+      duration: ms,
+      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+      fill: 'forwards',
+    });
   }
 
   function breathe(delayMs) {
-    const timing = { duration: CYCLE * 1000, iterations: Infinity, delay: delayMs };
-    anims.push(
-      breathEl.animate(
-        [
-          { offset: 0, transform: `scale(${MIN_S})`, easing: SINE },
-          { offset: turn, transform: `scale(${MAX_S})`, easing: SINE },
-          { offset: 1, transform: `scale(${MIN_S})` },
-        ],
-        timing,
-      ),
-      glowEl.animate(
-        [
-          { offset: 0, opacity: 0.08, easing: SINE },
-          { offset: turn, opacity: 1, easing: SINE },
-          { offset: 1, opacity: 0.08 },
-        ],
-        timing,
-      ),
+    breathAnim = breathEl.animate(
+      [
+        { offset: 0, transform: `scale(${MIN_S})`, easing: SINE },
+        { offset: INHALE / CYCLE, transform: `scale(${MAX_S})`, easing: SINE },
+        { offset: 1, transform: `scale(${MIN_S})` },
+      ],
+      { duration: CYCLE * 1000, iterations: Infinity, delay: delayMs },
     );
   }
 
-  // the audio clock is the truth; nudge the animations back onto it
+  // the audio clock is the truth; nudge the animation back onto it
   function resync() {
     const e = now() - S.start;
-    if (e < 0) return;
-    const want = (e % CYCLE) * 1000;
-    anims.slice(-2).forEach((a) => {
-      const t = a.currentTime == null ? 0 : (a.currentTime - LEAD * 1000) % (CYCLE * 1000);
-      const off = Math.abs(t - want);
-      if (off > 40 && off < CYCLE * 1000 - 40) a.currentTime = LEAD * 1000 + e * 1000;
-    });
+    if (e < 0 || !breathAnim || breathAnim.currentTime == null) return;
+    const have = (breathAnim.currentTime - LEAD * 1000) % (CYCLE * 1000);
+    const off = Math.abs(have - (e % CYCLE) * 1000);
+    if (off > 40 && off < CYCLE * 1000 - 40) breathAnim.currentTime = LEAD * 1000 + e * 1000;
   }
 
   async function start() {
@@ -294,7 +293,7 @@
     orb.setAttribute('aria-label', 'Terminar');
     setWord('Por la nariz');
 
-    settle(MIN_S, 0.08, LEAD * 1000);
+    settle(MIN_S, LEAD * 1000);
     breathe(LEAD * 1000);
 
     if (ac) {
@@ -338,8 +337,7 @@
       wake?.release();
     } catch {}
     wake = null;
-    settle(IDLE_S, 0.12, 1600);
-    setTimeout(() => !S.running && idle(), 1700);
+    settle(IDLE_S, 1600);
     document.body.classList.remove('in-session');
     orb.setAttribute('aria-label', 'Empezar');
     clock.textContent = '';
@@ -393,12 +391,12 @@
     }
   }
 
-  /* ── The aura: Neyen's shader, painted once (not every frame) ── */
-  const canvas = $('#aura');
+  /* ── The aura: Neyen's shader, painted once into two still images
+     (the page and the lens), then the GPU context is let go. ── */
   const bg = document.querySelector('.bg');
   const FRAG = `
   precision mediump float;
-  uniform vec2 uRes; uniform float uTime;
+  uniform vec2 uRes; uniform float uTime, uSat, uBright;
   const vec3 CREAM = vec3(.980,.965,.941);
   const vec3 SKY = vec3(.663,.816,.886);
   const vec3 SKY_DEEP = vec3(.45,.69,.80);
@@ -428,16 +426,19 @@
     col = mix(col, PEACH, smoothstep(.62, 1., tz)*.85);
     col = mix(col, MINT, smoothstep(.55, .85, r.y)*.22*(1. - abs(tz - .5)*2.));
     col = mix(col, SKY_DEEP, smoothstep(.62, .9, f)*(1. - smoothstep(0., .5, tz))*.45);
-    gl_FragColor = vec4(col, 1.);
+    col = mix(vec3(dot(col, vec3(.299,.587,.114))), col, uSat) * uBright;
+    gl_FragColor = vec4(min(col, 1.), 1.);
   }`;
   const seed = Math.random() * 400;
+  let lensImg = '';
 
   function paintAura() {
     // the aura is all soft gradients: a small bitmap, scaled up, looks the same
-    const r = bg.getBoundingClientRect();
-    const k = Math.min(1, 360 / Math.max(r.width, r.height));
-    canvas.width = Math.max(2, Math.round(r.width * k));
-    canvas.height = Math.max(2, Math.round(r.height * k));
+    const W = innerWidth, H = innerHeight;
+    const k = Math.min(1, 360 / Math.max(W, H));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(2, Math.round(W * k));
+    canvas.height = Math.max(2, Math.round(H * k));
     try {
       const gl = canvas.getContext('webgl', { antialias: false, preserveDrawingBuffer: true });
       if (!gl) throw new Error('no webgl');
@@ -460,26 +461,32 @@
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform2f(gl.getUniformLocation(prog, 'uRes'), canvas.width, canvas.height);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), seed);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      canvas.classList.add('ready');
-      placeLens(canvas.toDataURL('image/png'));
+      const u = (n) => gl.getUniformLocation(prog, n);
+      gl.uniform2f(u('uRes'), canvas.width, canvas.height);
+      gl.uniform1f(u('uTime'), seed);
+      const shot = (sat, bright) => {
+        gl.uniform1f(u('uSat'), sat);
+        gl.uniform1f(u('uBright'), bright);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        return canvas.toDataURL('image/jpeg', 0.92);
+      };
+      bg.style.backgroundImage = `url(${shot(1, 1)})`;
+      lensImg = shot(1.45, 1.05); // the lens: richer, brighter
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      bg.classList.add('ready');
+      placeLens();
     } catch {
       document.documentElement.classList.add('no-gl');
     }
   }
 
   // the lens shows the same aura, aligned with the page behind it
-  let lensImg = '';
-  function placeLens(url) {
-    if (url) lensImg = url;
+  function placeLens() {
     if (!lensImg) return;
-    const b = bg.getBoundingClientRect();
     const o = orb.getBoundingClientRect();
     lensEl.style.backgroundImage = `url(${lensImg})`;
-    lensEl.style.backgroundSize = `${b.width}px ${b.height}px`;
-    lensEl.style.backgroundPosition = `${b.left - o.left}px ${b.top - o.top}px`;
+    lensEl.style.backgroundSize = `${innerWidth}px ${innerHeight}px`;
+    lensEl.style.backgroundPosition = `${-o.left}px ${-o.top}px`;
   }
 
   let resizeTimer = 0;
@@ -496,5 +503,4 @@
   });
 
   paintAura();
-  idle();
 })();

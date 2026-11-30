@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <div class="bg" aria-hidden="true"><canvas id="aura"></canvas></div>
+    <div class="bg" aria-hidden="true"></div>
 
     <main class="app">
       <header class="top">
@@ -29,6 +29,11 @@
       </button>
 
       <footer class="bottom">
+        <div class="speed" id="speed" role="radiogroup" aria-label="Velocidad" data-v="slow">
+          <span class="thumb" aria-hidden="true"></span>
+          <button type="button" role="radio" data-v="slow" aria-checked="true">Lenta</button>
+          <button type="button" role="radio" data-v="fast" aria-checked="false">Rápida</button>
+        </div>
         <div class="duration" id="duration">
           <button type="button" id="less" aria-label="Menos minutos">−</button>
           <output id="mins" aria-live="polite">15 min</output>
