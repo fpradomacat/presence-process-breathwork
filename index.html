@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#faf6f0" />
+    <meta name="description" content="Respiración consciente conectada de El proceso de la presencia: por la nariz, sin pausas, 15 minutos o más." />
+    <title>Presencia · respiración conectada</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="bg" aria-hidden="true"><canvas id="aura"></canvas></div>
+
+    <main class="app">
+      <header class="top">
+        <p class="kicker">El proceso de la presencia</p>
+        <h1>Respiración conectada</h1>
+      </header>
+
+      <button class="orb" id="orb" type="button" aria-label="Empezar">
+        <span class="breath" id="breath">
+          <span class="glow" id="glow">
+            <span class="halo"></span>
+            <span class="lens" id="lens"></span>
+          </span>
+          <span class="ring"></span>
+        </span>
+        <span class="phase" id="phase" aria-live="polite">Empezar</span>
+      </button>
+
+      <footer class="bottom">
+        <div class="duration" id="duration">
+          <button type="button" id="less" aria-label="Menos minutos">−</button>
+          <output id="mins" aria-live="polite">15 min</output>
+          <button type="button" id="more" aria-label="Más minutos">+</button>
+        </div>
+        <p class="clock" id="clock" aria-hidden="true"></p>
+        <p class="note" id="note">Por la nariz, sin pausas. Lo que entra, sale.</p>
+      </footer>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>

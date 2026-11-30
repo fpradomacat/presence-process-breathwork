@@ -1,0 +1,264 @@
+/* Presencia · the palette and type of Neyen ("Lente") */
+:root {
+  --cream: #faf6f0;
+  --ink: #22303a;
+  --ink-soft: #46555c;
+  --accent: #3e7189;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua',
+    Georgia, serif;
+  --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --orb: min(70vw, 320px, max(160px, calc(100svh - 360px)));
+  --s: 0.86;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+/* The aura is painted once; it only drifts, on the compositor */
+.bg {
+  position: fixed;
+  inset: -6%;
+  overflow: hidden;
+  background: var(--cream);
+  animation: drift 70s ease-in-out infinite alternate;
+  will-change: transform;
+}
+#aura {
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transition: opacity 1.8s var(--ease);
+}
+#aura.ready {
+  opacity: 1;
+}
+@keyframes drift {
+  from {
+    transform: translate3d(-1.5%, -1%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(1.5%, 1.2%, 0) scale(1.05);
+  }
+}
+.no-gl .bg {
+  background: radial-gradient(ellipse 60% 50% at 15% 10%, #a9d0e2, transparent 70%),
+    radial-gradient(ellipse 55% 45% at 90% 95%, #f1d9c4, transparent 70%),
+    var(--cream);
+}
+
+.app {
+  position: relative;
+  height: 100vh;
+  height: 100svh;
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  justify-items: center;
+  padding: max(28px, env(safe-area-inset-top)) 16px
+    max(28px, env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+/* ── Header ── */
+.top {
+  align-self: start;
+  transition: opacity 1.6s var(--ease);
+}
+.kicker {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+h1 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(1.5rem, 5vw, 2rem);
+  letter-spacing: 0.01em;
+}
+
+/* ── The circle ── */
+.orb {
+  width: var(--orb);
+  height: var(--orb);
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+/* Everything that moves is transform or opacity: the GPU compositor
+   runs it, with no JavaScript per frame */
+.breath,
+.glow,
+.halo,
+.lens,
+.ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+.breath {
+  transform: scale(0.86);
+  will-change: transform;
+}
+.glow {
+  opacity: 0.12;
+  will-change: opacity;
+}
+/* soft light around the lens */
+.halo {
+  inset: -2%;
+  box-shadow: 0 0 60px 14px rgba(255, 252, 246, 0.75);
+}
+/* the lens: the aura again, brighter and richer; scaling it magnifies it */
+.lens {
+  overflow: hidden;
+  background-color: rgba(255, 255, 255, 0.25);
+  background-repeat: no-repeat;
+  filter: saturate(1.45) brightness(1.05);
+  box-shadow: inset 3px 0 6px -2px rgba(169, 208, 226, 0.9),
+    inset -3px 0 6px -2px rgba(241, 200, 170, 0.9),
+    inset 0 0 34px rgba(255, 255, 255, 0.55);
+}
+.ring {
+  border: 1.5px solid rgba(62, 113, 137, 0.42);
+}
+.orb:focus-visible {
+  outline: none;
+}
+.orb:focus-visible .ring {
+  border-color: var(--accent);
+  border-width: 2px;
+}
+.phase {
+  position: relative;
+  font-family: var(--serif);
+  font-size: clamp(1.35rem, 5vw, 1.75rem);
+  letter-spacing: 0.02em;
+  transition: opacity 0.9s var(--ease);
+}
+.phase.fade {
+  opacity: 0;
+}
+
+/* ── Footer ── */
+.bottom {
+  align-self: end;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  min-height: 112px;
+}
+.duration {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  transition: opacity 1.2s var(--ease), transform 1.2s var(--ease);
+}
+.duration button {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--ink-soft);
+  transition: background 0.3s;
+}
+.duration button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.6);
+}
+.duration button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.duration output {
+  min-width: 78px;
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+.clock {
+  margin: 0;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+  opacity: 0;
+  transition: opacity 1.2s var(--ease);
+}
+.note {
+  margin: 0;
+  max-width: 30ch;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  transition: opacity 1.2s var(--ease);
+}
+
+/* ── During a session: only the circle and the time ── */
+.in-session .top,
+.in-session .note {
+  opacity: 0;
+}
+.in-session .duration {
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+}
+.in-session .clock {
+  opacity: 0.8;
+}
+.bottom {
+  grid-template-areas: 'a' 'b';
+  align-content: end;
+}
+.duration,
+.clock {
+  grid-area: a;
+  align-self: center;
+}
+.note {
+  grid-area: b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01s !important;
+  }
+  .bg {
+    animation: none;
+  }
+}
