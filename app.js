@@ -78,7 +78,7 @@
 
   /* ── Sound: a nasal breath made from filtered noise ───────── */
   let ac = null;
-  let master, body, air, bodyGain, airGain;
+  let master, body, air, bodyGain, airGain, nasal;
   let scheduledUntil = 0;
   let scheduler = 0;
 
@@ -138,7 +138,7 @@
     body.type = 'bandpass';
     body.Q.value = 0.7;
     body.frequency.value = 380;
-    const nasal = ac.createBiquadFilter();
+    nasal = ac.createBiquadFilter();
     nasal.type = 'peaking';
     nasal.frequency.value = 780;
     nasal.Q.value = 1.6;
@@ -164,32 +164,55 @@
     return ac.resume();
   }
 
-  const N = 96;
+  const N = 64;
   const FLOOR = 0.12; // never silent at the turn: the breath is connected
-  // in-breath: drawn in, swells, eases into the turn
-  const inGain = curve((x) => FLOOR + (1 - FLOOR) * Math.pow(Math.sin(Math.PI * x), 0.9));
-  // out-breath: softer, released at first, then lets go
-  const outGain = curve((x) => FLOOR + (0.8 - FLOOR) * Math.pow(Math.sin(Math.PI * Math.pow(x, 0.75)), 1.1));
   const ease = (x) => 0.5 - 0.5 * Math.cos(Math.PI * x);
-  const inFreq = curve((x) => 320 + 220 * ease(x));
-  const outFreq = curve((x) => 500 - 230 * ease(x));
-  const inAir = curve((x) => 1050 + 400 * ease(x));
-  const outAir = curve((x) => 1250 - 400 * ease(x));
   function curve(fn) {
     const a = new Float32Array(N);
     for (let i = 0; i < N; i++) a[i] = fn(i / (N - 1));
     return a;
   }
-  const scale = (arr, k) => arr.map((v) => v * k);
-  const inAirGain = scale(inGain, 0.3);
-  const outAirGain = scale(outGain, 0.12);
+
+  /* No two breaths sound the same. The timing stays exact (the circle
+     is the guide); each breath gets its own depth, colour and shape.
+     Values drift from one breath to the next, as a body's would, and
+     glide between breaths so nothing jumps at the turn. */
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const drift = (v, step, lo, hi) => clamp(v + rand(-step, step), lo, hi);
+  const voice = { depth: 1, tone: 1, air: 1 };
 
   function scheduleBreath(t0) {
     const e = 0.004; // keep curves from touching
+    const was = { ...voice };
+    voice.depth = drift(voice.depth, 0.08, 0.86, 1.12); // a little deeper or softer
+    voice.tone = drift(voice.tone, 0.05, 0.92, 1.08); // the nose, the posture
+    voice.air = drift(voice.air, 0.15, 0.7, 1.3); // how much hiss
+    const outDepth = voice.depth * rand(0.92, 1.05);
+    const inPeak = rand(0.85, 1.15); // where the swell peaks inside the phase
+    const outPeak = rand(0.65, 0.85);
+    const glide = (k0, k1) => (x) => k0 + (k1 - k0) * ease(x);
+    const tIn = glide(was.tone, voice.tone);
+    const tOut = glide(voice.tone, voice.tone);
+
+    // in-breath: drawn in, swells, eases into the turn
+    const inGain = curve((x) => FLOOR + (voice.depth - FLOOR) * Math.pow(Math.sin(Math.PI * Math.pow(x, inPeak)), 0.9));
+    // out-breath: softer, released at first, then lets go
+    const outGain = curve(
+      (x) => FLOOR + (0.8 * outDepth - FLOOR) * Math.pow(Math.sin(Math.PI * Math.pow(x, outPeak)), 1.1),
+    );
+    const inFreq = curve((x) => (320 + 220 * ease(x)) * tIn(x));
+    const outFreq = curve((x) => (500 - 230 * ease(x)) * tOut(x));
+    const inAir = curve((x) => (1050 + 400 * ease(x)) * tIn(x));
+    const outAir = curve((x) => (1250 - 400 * ease(x)) * tOut(x));
+    const inAirGain = inGain.map((v) => v * 0.3 * voice.air);
+    const outAirGain = outGain.map((v) => v * 0.12 * voice.air);
+
     bodyGain.gain.setValueCurveAtTime(inGain, t0, INHALE - e);
     body.frequency.setValueCurveAtTime(inFreq, t0, INHALE - e);
     airGain.gain.setValueCurveAtTime(inAirGain, t0, INHALE - e);
     air.frequency.setValueCurveAtTime(inAir, t0, INHALE - e);
+    nasal.frequency.setTargetAtTime(780 * voice.tone * rand(0.97, 1.03), t0, CYCLE / 3);
     const t1 = t0 + INHALE;
     bodyGain.gain.setValueCurveAtTime(outGain, t1, EXHALE - e);
     body.frequency.setValueCurveAtTime(outFreq, t1, EXHALE - e);
