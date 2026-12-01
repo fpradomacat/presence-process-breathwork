@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <div class="bg" aria-hidden="true"></div>
+    <div class="backdrop" aria-hidden="true"></div>
 
     <main class="app">
       <header class="top">
@@ -18,12 +18,11 @@
       </header>
 
       <button class="orb" id="orb" type="button" aria-label="Empezar">
-        <span class="breath" id="breath">
-          <span class="glow" id="glow">
-            <span class="halo"></span>
-            <span class="lens" id="lens"></span>
-          </span>
-          <span class="ring"></span>
+        <span class="breath" id="breath" aria-hidden="true">
+          <span class="glow" id="glow"></span>
+          <svg class="ring" viewBox="0 0 200 200">
+            <circle class="base" cx="100" cy="100" r="99" pathLength="1" />
+          </svg>
         </span>
         <span class="phase" id="phase" aria-live="polite">Empezar</span>
       </button>

@@ -19,8 +19,8 @@ Una app de respiración mínima para practicar la **respiración consciente cone
 
   | Velocidad | Inhala | Exhala | Ciclo | Respiraciones por minuto |
   |---|---|---|---|---|
-  | Lenta | 1,9 s | 1,9 s | 3,8 s | ~16 |
-  | Rápida | 1,1 s | 1,1 s | 2,2 s | ~27 |
+  | Lenta | 2 s | 2 s | 4 s | 15 |
+  | Rápida | 1,5 s | 1,5 s | 3 s | 20 |
 
 - **Duración**: de 15 a 90 minutos, de 5 en 5.
 - **Sonido de respiración** generado en el navegador (Web Audio, sin archivos de audio): ruido filtrado
@@ -32,10 +32,11 @@ Una app de respiración mínima para practicar la **respiración consciente cone
 
 ## Ligera a propósito
 
-- El aura de fondo (el shader de Neyen) se pinta **una sola vez** al abrir la app, en una imagen pequeña;
-  después se libera el contexto WebGL. Solo se vuelve a pintar si cambia el ancho de la ventana.
-- Lo único que se mueve es la escala de la bolita durante la sesión: **una animación de `transform`**
-  (Web Animations API) que corre en el compositor, sin JavaScript en cada fotograma.
+- Como en Neyen, el fondo es **un degradado CSS fijo** (el aura de la landing: cielo → crema → melocotón).
+  No hay WebGL ni nada que se mueva en el fondo.
+- Lo único que se mueve durante la sesión es la bolita: **su escala y su brillo**, dos animaciones
+  (Web Animations API) de `transform` y `opacity` que corren en el compositor, sin JavaScript en cada
+  fotograma. En reposo no se mueve nada; el anillo solo se dibuja una vez al abrir la app.
 - El reloj de audio manda: la animación se resincroniza con él cada 10 s para que la bolita y el sonido
   no se desfasen en sesiones largas.
 
@@ -44,7 +45,7 @@ Una app de respiración mínima para practicar la **respiración consciente cone
 ```
 index.html   el marcado
 style.css    colores, tipografía y layout (paleta de Neyen "Lente")
-app.js       duración, velocidad, sonido, la bolita y el aura
+app.js       duración, velocidad, sonido y la bolita
 ```
 
 HTML, CSS y JavaScript sin frameworks, sin dependencias y sin build.
