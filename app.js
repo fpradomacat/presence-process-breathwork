@@ -79,6 +79,8 @@
   /* ── Sound: a nasal breath made from filtered noise ───────── */
   let ac = null;
   let master, body, air, bodyGain, airGain, nasal;
+  let sink = null; // where all sound goes
+  let keepAlive = null; // <audio> element that keeps playback alive with the screen off
   let scheduledUntil = 0;
   let scheduler = 0;
 
@@ -119,6 +121,23 @@
     if (!Ctx) return Promise.resolve();
     ac = new Ctx();
 
+    /* With the screen off, Chrome suspends a bare AudioContext. Playing
+       its output through a real <audio> element (plus a media session)
+       makes it count as media playback, so it keeps going. */
+    sink = ac.destination;
+    try {
+      const dest = ac.createMediaStreamDestination();
+      keepAlive = new Audio();
+      keepAlive.srcObject = dest.stream;
+      keepAlive.play().catch(() => {});
+      sink = dest;
+    } catch {
+      sink = ac.destination;
+    }
+    ac.addEventListener('statechange', () => {
+      if (S.running && ac.state !== 'running') ac.resume().catch(() => {});
+    });
+
     master = ac.createGain();
     master.gain.value = 0;
     const dark = ac.createBiquadFilter();
@@ -128,7 +147,7 @@
     const clean = ac.createBiquadFilter();
     clean.type = 'highpass';
     clean.frequency.value = 80;
-    master.connect(dark).connect(clean).connect(ac.destination);
+    master.connect(dark).connect(clean).connect(sink);
 
     // the body: warm air through the nose
     const src1 = ac.createBufferSource();
@@ -222,7 +241,8 @@
 
   function pump() {
     if (!ac || !S.running) return;
-    const horizon = ac.currentTime + 3;
+    // far ahead: timers are throttled when the screen is off
+    const horizon = ac.currentTime + 600;
     while (scheduledUntil < horizon && scheduledUntil < S.end - 0.01) {
       scheduleBreath(scheduledUntil);
       scheduledUntil += CYCLE;
@@ -233,7 +253,7 @@
     if (!ac) return;
     const out = ac.createGain();
     out.gain.value = 0.22;
-    out.connect(ac.destination);
+    out.connect(sink);
     [
       [432, 1, 6],
       [864, 0.35, 4],
@@ -328,6 +348,7 @@
     S.start = t + LEAD;
     S.end = S.start + minutes * 60;
     document.body.classList.add('in-session');
+    mediaSession(true);
     orb.setAttribute('aria-label', 'Terminar');
     setWord('Por la nariz');
 
@@ -376,6 +397,7 @@
     } catch {}
     wake = null;
     settle(IDLE_S, 1600);
+    mediaSession(false);
     document.body.classList.remove('in-session');
     orb.setAttribute('aria-label', 'Empezar');
     clock.textContent = '';
@@ -387,7 +409,24 @@
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') stop(false);
   });
+  function mediaSession(on) {
+    if (on && keepAlive && keepAlive.paused) keepAlive.play().catch(() => {});
+    if (!on && keepAlive) setTimeout(() => !S.running && keepAlive.pause(), 1500);
+    const ms = navigator.mediaSession;
+    if (!ms) return;
+    try {
+      if (on) {
+        ms.metadata = new MediaMetadata({ title: 'Respiración consciente', artist: 'Presencia' });
+        ms.setActionHandler('pause', () => stop(false));
+        ms.setActionHandler('stop', () => stop(false));
+      }
+      ms.playbackState = on ? 'playing' : 'none';
+    } catch {}
+  }
+
   document.addEventListener('visibilitychange', async () => {
+    if (S.running && ac && ac.state !== 'running') ac.resume().catch(() => {});
+    if (S.running && keepAlive && keepAlive.paused) keepAlive.play().catch(() => {});
     if (S.running && document.visibilityState === 'visible') {
       resync();
       if (!wake) {
