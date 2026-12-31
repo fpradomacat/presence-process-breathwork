@@ -66,7 +66,7 @@
   }
   speedEl.addEventListener('click', (e) => {
     const b = e.target.closest('button');
-    if (b && !S.running) setSpeed(b.dataset.v);
+    if (b && !S.running && !starting) setSpeed(b.dataset.v);
   });
   speedEl.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -76,13 +76,15 @@
   });
   setSpeed(speed);
 
-  /* ── Sound: a nasal breath made from filtered noise ───────── */
-  let ac = null;
-  let master, body, air, bodyGain, airGain, nasal;
-  let sink = null; // where all sound goes
-  let keepAlive = null; // <audio> element that keeps playback alive with the screen off
-  let scheduledUntil = 0;
-  let scheduler = 0;
+  /* ── Sound: a nasal breath made from filtered noise ─────────
+     Chrome on Android silences Web Audio when the screen turns off, but
+     keeps playing a real <audio> element. So the breath is rendered
+     offline into a WAV (a few minutes that loop seamlessly) and played
+     by an <audio> element with a media session. */
+  const LOOP = 240; // seconds; a whole number of cycles at both speeds
+  const SR = 16000; // nothing above ~1.5 kHz, so this is plenty
+  let body, air, bodyGain, airGain, nasal;
+  let ac = null; // the offline context while rendering
 
   // soft noise: pink for the air, plus brown (integrated) for the warmth
   function noiseBuffer(ctx, seconds, brown) {
@@ -113,74 +115,48 @@
   }
 
   /* A closed-mouth nose breath: mostly a low, warm rush of air with a
-     soft nasal resonance; only a whisper of hiss on top. Nothing above
-     ~1.5 kHz really reaches the ear. */
-  function initAudio() {
-    if (ac) return ac.resume();
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return Promise.resolve();
-    ac = new Ctx();
-
-    /* With the screen off, Chrome suspends a bare AudioContext. Playing
-       its output through a real <audio> element (plus a media session)
-       makes it count as media playback, so it keeps going. */
-    sink = ac.destination;
-    try {
-      const dest = ac.createMediaStreamDestination();
-      keepAlive = new Audio();
-      keepAlive.srcObject = dest.stream;
-      keepAlive.play().catch(() => {});
-      sink = dest;
-    } catch {
-      sink = ac.destination;
-    }
-    ac.addEventListener('statechange', () => {
-      if (S.running && ac.state !== 'running') ac.resume().catch(() => {});
-    });
-
-    master = ac.createGain();
-    master.gain.value = 0;
-    const dark = ac.createBiquadFilter();
+     soft nasal resonance; only a whisper of hiss on top. */
+  function buildGraph(ctx) {
+    const master = ctx.createGain();
+    master.gain.value = 0.9;
+    const dark = ctx.createBiquadFilter();
     dark.type = 'lowpass';
     dark.frequency.value = 1500;
     dark.Q.value = 0.4;
-    const clean = ac.createBiquadFilter();
+    const clean = ctx.createBiquadFilter();
     clean.type = 'highpass';
     clean.frequency.value = 80;
-    master.connect(dark).connect(clean).connect(sink);
+    master.connect(dark).connect(clean).connect(ctx.destination);
 
-    // the body: warm air through the nose
-    const src1 = ac.createBufferSource();
-    src1.buffer = noiseBuffer(ac, 7, true);
+    const src1 = ctx.createBufferSource();
+    src1.buffer = noiseBuffer(ctx, 7, true);
     src1.loop = true;
-    body = ac.createBiquadFilter();
+    body = ctx.createBiquadFilter();
     body.type = 'bandpass';
     body.Q.value = 0.7;
     body.frequency.value = 380;
-    nasal = ac.createBiquadFilter();
+    nasal = ctx.createBiquadFilter();
     nasal.type = 'peaking';
     nasal.frequency.value = 780;
     nasal.Q.value = 1.6;
     nasal.gain.value = 4;
-    bodyGain = ac.createGain();
+    bodyGain = ctx.createGain();
     bodyGain.gain.value = 0;
     src1.connect(body).connect(nasal).connect(bodyGain).connect(master);
 
-    // a faint breath of air at the nostrils
-    const src2 = ac.createBufferSource();
-    src2.buffer = noiseBuffer(ac, 5, false);
+    const src2 = ctx.createBufferSource();
+    src2.buffer = noiseBuffer(ctx, 5, false);
     src2.loop = true;
-    air = ac.createBiquadFilter();
+    air = ctx.createBiquadFilter();
     air.type = 'bandpass';
     air.Q.value = 0.8;
     air.frequency.value = 1200;
-    airGain = ac.createGain();
+    airGain = ctx.createGain();
     airGain.gain.value = 0;
     src2.connect(air).connect(airGain).connect(master);
 
     src1.start();
     src2.start(0, 1.7);
-    return ac.resume();
   }
 
   const N = 64;
@@ -239,46 +215,102 @@
     air.frequency.setValueCurveAtTime(outAir, t1, EXHALE - e);
   }
 
-  function pump() {
-    if (!ac || !S.running) return;
-    // far ahead: timers are throttled when the screen is off
-    const horizon = ac.currentTime + 600;
-    while (scheduledUntil < horizon && scheduledUntil < S.end - 0.01) {
-      scheduleBreath(scheduledUntil);
-      scheduledUntil += CYCLE;
-    }
+  function toWav(f32, sr) {
+    const buf = new ArrayBuffer(44 + f32.length * 2);
+    const v = new DataView(buf);
+    const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    str(0, 'RIFF');
+    v.setUint32(4, 36 + f32.length * 2, true);
+    str(8, 'WAVEfmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true);
+    v.setUint32(28, sr * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    str(36, 'data');
+    v.setUint32(40, f32.length * 2, true);
+    for (let i = 0; i < f32.length; i++)
+      v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f32[i])) * 32767, true);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
   }
 
-  function bell(at) {
-    if (!ac) return;
-    const out = ac.createGain();
+  const loops = {};
+  async function renderLoop() {
+    if (loops[speed]) return loops[speed];
+    const extra = 0.2;
+    const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    ac = new Off(1, Math.ceil(SR * (LOOP + extra)), SR);
+    buildGraph(ac);
+    voice.depth = voice.tone = voice.air = 1;
+    for (let t = 0; t < LOOP + extra; t += CYCLE) scheduleBreath(t);
+    const out = (await ac.startRendering()).getChannelData(0);
+    // fold the tail into the head so the end flows into the start
+    const n = SR * LOOP;
+    const x = Math.floor(SR * 0.1);
+    const f = new Float32Array(n);
+    for (let i = 0; i < n; i++) f[i] = out[i];
+    for (let i = 0; i < x; i++) {
+      const k = i / x;
+      f[i] = out[i] * k + out[n + i] * (1 - k);
+    }
+    ac = null;
+    return (loops[speed] = toWav(f, SR));
+  }
+
+  let bellUrl = '';
+  async function renderBell() {
+    if (bellUrl) return bellUrl;
+    const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const ctx = new Off(1, SR * 7, SR);
+    const out = ctx.createGain();
     out.gain.value = 0.22;
-    out.connect(sink);
+    out.connect(ctx.destination);
     [
       [432, 1, 6],
       [864, 0.35, 4],
       [1296 * 1.003, 0.12, 2.5],
     ].forEach(([f, g, dur]) => {
-      const o = ac.createOscillator();
-      const v = ac.createGain();
+      const o = ctx.createOscillator();
+      const v = ctx.createGain();
       o.type = 'sine';
       o.frequency.value = f;
-      v.gain.setValueAtTime(0, at);
-      v.gain.linearRampToValueAtTime(g, at + 0.02);
-      v.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      v.gain.setValueAtTime(0, 0);
+      v.gain.linearRampToValueAtTime(g, 0.02);
+      v.gain.exponentialRampToValueAtTime(0.0001, dur);
       o.connect(v).connect(out);
-      o.start(at);
-      o.stop(at + dur + 0.1);
+      o.start(0);
+      o.stop(dur + 0.1);
     });
+    bellUrl = toWav((await ctx.startRendering()).getChannelData(0), SR);
+    return bellUrl;
+  }
+
+  const player = new Audio();
+  player.loop = true;
+  const bellPlayer = new Audio();
+  let fadeTimer = 0;
+  function fadeTo(v, sec, done) {
+    clearInterval(fadeTimer);
+    const from = player.volume;
+    const t0 = performance.now();
+    fadeTimer = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / (sec * 1000));
+      player.volume = from + (v - from) * k;
+      if (k >= 1) {
+        clearInterval(fadeTimer);
+        done?.();
+      }
+    }, 40);
   }
 
   /* ── Session ─────────────────────────────────────────────── */
   const S = { running: false, start: 0, end: 0, word: '' };
   let wake = null;
-  let t0perf = 0; // fallback clock without Web Audio
   let ui = 0;
 
-  const now = () => (ac ? ac.currentTime : (performance.now() - t0perf) / 1000);
+  const now = () => performance.now() / 1000;
 
   /* ── The circle: its scale and its glow are the only things that
      move, as Web Animations the GPU compositor runs on its own. ── */
@@ -340,9 +372,20 @@
     }
   }
 
+  let starting = false;
   async function start() {
-    await initAudio();
-    if (!ac) t0perf = performance.now();
+    if (starting) return;
+    starting = true;
+    setWord('…');
+    try {
+      const [url] = await Promise.all([renderLoop(), renderBell()]);
+      // begin LEAD seconds before the loop's start; fade in meanwhile
+      player.src = url;
+      player.currentTime = LOOP - LEAD;
+      player.volume = 0;
+      await player.play();
+    } catch {}
+    starting = false;
     const t = now();
     S.running = true;
     S.start = t + LEAD;
@@ -350,22 +393,12 @@
     document.body.classList.add('in-session');
     mediaSession(true);
     orb.setAttribute('aria-label', 'Terminar');
+    S.word = '';
     setWord('Por la nariz');
 
     settle(MIN_S, LEAD * 1000);
     breathe(LEAD * 1000);
-
-    if (ac) {
-      for (const p of [bodyGain.gain, airGain.gain, body.frequency, air.frequency, master.gain])
-        p.cancelScheduledValues(t);
-      bodyGain.gain.setValueAtTime(0, t);
-      airGain.gain.setValueAtTime(0, t);
-      master.gain.setValueAtTime(master.gain.value, t);
-      master.gain.linearRampToValueAtTime(0.9, S.start);
-      scheduledUntil = S.start;
-      pump();
-      scheduler = setInterval(pump, 500);
-    }
+    fadeTo(0.9, LEAD);
     tick();
     ui = setInterval(tick, 200);
     try {
@@ -376,21 +409,11 @@
   function stop(finished) {
     if (!S.running) return;
     S.running = false;
-    clearInterval(scheduler);
     clearInterval(ui);
-    if (ac) {
-      const t = ac.currentTime;
-      master.gain.cancelScheduledValues(t);
-      master.gain.setValueAtTime(master.gain.value, t);
-      master.gain.linearRampToValueAtTime(0, t + (finished ? 0.4 : 1.2));
-      setTimeout(() => {
-        const u = ac.currentTime;
-        for (const p of [bodyGain.gain, airGain.gain, body.frequency, air.frequency])
-          p.cancelScheduledValues(u);
-        bodyGain.gain.setValueAtTime(0, u);
-        airGain.gain.setValueAtTime(0, u);
-      }, 1400);
-      if (finished) bell(t + 0.3);
+    fadeTo(0, finished ? 0.4 : 1.2, () => player.pause());
+    if (finished) {
+      bellPlayer.src = bellUrl;
+      setTimeout(() => bellPlayer.play().catch(() => {}), 300);
     }
     try {
       wake?.release();
@@ -410,8 +433,6 @@
     if (e.key === 'Escape') stop(false);
   });
   function mediaSession(on) {
-    if (on && keepAlive && keepAlive.paused) keepAlive.play().catch(() => {});
-    if (!on && keepAlive) setTimeout(() => !S.running && keepAlive.pause(), 1500);
     const ms = navigator.mediaSession;
     if (!ms) return;
     try {
@@ -425,8 +446,7 @@
   }
 
   document.addEventListener('visibilitychange', async () => {
-    if (S.running && ac && ac.state !== 'running') ac.resume().catch(() => {});
-    if (S.running && keepAlive && keepAlive.paused) keepAlive.play().catch(() => {});
+    if (S.running && player.paused) player.play().catch(() => {});
     if (S.running && document.visibilityState === 'visible') {
       resync();
       if (!wake) {
